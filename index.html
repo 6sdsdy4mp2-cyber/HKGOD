@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>政府一戶通 管理與驗證</title>
+<style>
+  :root {
+    --ink: #12233b; --paper: #f3f6f9; --card: #fff; --line: #d5dce4; --muted: #5a6b7f;
+    --jade: #0e7c66; --jade-bg: #e3f4ef; --alert: #b3261e; --alert-bg: #fbe9e7; --amber: #8a5a00; --amber-bg: #fdf1d8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; background: var(--paper); color: var(--ink); min-height: 100vh; }
+  .hidden { display: none !important; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 8px; padding: 10px 14px; background: var(--ink); color: #fff; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button.danger { background: var(--alert); }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--jade); outline-offset: 2px; }
+  input, select, textarea { font: inherit; width: 100%; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .field { margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+
+  /* 登入 */
+  #login { max-width: 400px; margin: 12vh auto 0; padding: 0 16px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px; }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .08em; }
+  h2 { margin: 0 0 14px; font-size: 18px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .msg { font-size: 14px; min-height: 1.4em; margin-top: 10px; }
+  .msg.err { color: var(--alert); }
+
+  /* 主畫面 */
+  #app { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
+  nav { background: var(--ink); color: #fff; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; }
+  nav h1 { font-size: 17px; padding: 0 8px 14px; }
+  nav button { background: transparent; text-align: left; padding: 11px 12px; color: #cdd7e4; border-radius: 8px; }
+  nav button[aria-current=true] { background: rgba(255,255,255,.14); color: #fff; font-weight: 700; }
+  nav .who { margin-top: auto; padding: 10px 8px 0; font-size: 12px; color: #9fb0c6; }
+  nav .who button { margin-top: 8px; padding: 7px 10px; font-size: 13px; border: 1px solid rgba(255,255,255,.3); text-align: center; width: 100%; }
+  main { padding: 24px; min-width: 0; }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; }
+    nav { flex-direction: row; flex-wrap: wrap; padding: 10px; }
+    nav h1 { width: 100%; padding-bottom: 6px; }
+    nav .who { margin: 0; width: 100%; display: flex; gap: 10px; align-items: center; }
+    nav .who button { margin: 0; width: auto; }
+    main { padding: 14px; }
+  }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: end; }
+  .bar .field { margin: 0; min-width: 160px; flex: 1; }
+  .bar button { height: 42px; }
+  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 620px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; background: #fafbfc; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  .empty { padding: 28px; text-align: center; color: var(--muted); }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--line); color: var(--ink); }
+  .b-ok { background: var(--jade-bg); color: var(--jade); }
+  .b-bad { background: var(--alert-bg); color: var(--alert); }
+  .b-wait { background: var(--amber-bg); color: var(--amber); }
+  .agehint { font-size: 13px; margin-top: 5px; color: var(--jade); min-height: 1.3em; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  dialog { border: 0; border-radius: 14px; padding: 22px; width: min(520px, calc(100vw - 24px)); max-height: 92vh; color: var(--ink); }
+  dialog::backdrop { background: rgba(18,35,59,.5); }
+  dl.info { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 14px; font-size: 14px; }
+  dl.info dt { color: var(--muted); } dl.info dd { margin: 0; font-weight: 600; word-break: break-all; }
+  .qrbox { display: flex; justify-content: center; margin: 12px 0; }
+  .qrbox div { padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; line-height: 0; }
+  .token { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; background: var(--paper); padding: 8px; border-radius: 8px; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  .row > * { flex: 1; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+  #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 14px; z-index: 99; max-width: 90vw; }
+  #toast.err { background: var(--alert); }
+
+  /* 驗證結果 */
+  #vres .result { border: 2px solid; border-radius: 12px; padding: 16px; margin-top: 14px; }
+  #vres .ok { background: var(--jade-bg); border-color: var(--jade); }
+  #vres .bad { background: var(--alert-bg); border-color: var(--alert); }
+  #vres .verdict { font-size: 26px; font-weight: 800; }
+  #vres .ok .verdict { color: var(--jade); } #vres .bad .verdict { color: var(--alert); }
+  #vwrap { position: relative; max-width: 320px; aspect-ratio: 1/1; border-radius: 12px; overflow: hidden; background: #000; margin-top: 12px; }
+  #vwrap video { width: 100%; height: 100%; object-fit: cover; }
+
+  canvas.pad { display: block; width: 100%; max-width: 360px; aspect-ratio: 360 / 140; border: 2px dashed var(--line); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }
+  img.sig { max-width: 220px; max-height: 90px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  @media print { body > *:not(#dlg-bind) { display: none !important; } #dlg-bind { box-shadow: none; } #dlg-bind .noprint { display: none; } }
+</style>
+</head>
+<body>
+
+<!-- 登入 -->
+<div id="login" class="hidden">
+  <div class="panel">
+    <h1>政府一戶通</h1>
+    <p class="sub">管理與驗證 合一登入</p>
+    <div class="field"><label for="in-name">姓名（用於稽核記錄）</label><input id="in-name" type="text" autocomplete="off"></div>
+    <div class="field"><label for="in-role">身份</label>
+      <select id="in-role"><option value="admin">管理員（ADMIN_KEY，全部功能）</option><option value="verifier">驗證人員（VERIFIER_KEY，只可驗證）</option></select></div>
+    <div class="field"><label for="in-key">密鑰</label><input id="in-key" type="password" autocomplete="off"></div>
+    <button id="btn-login" style="width:100%">登入</button>
+    <div id="login-msg" class="msg err" role="alert"></div>
+  </div>
+</div>
+
+<!-- 主畫面 -->
+<div id="app" class="hidden">
+  <nav>
+    <h1>政府一戶通</h1>
+    <button data-tab="create" aria-current="true">建立證件</button>
+    <button data-tab="list">市民資料</button>
+    <button data-tab="req">申請處理</button>
+    <button data-tab="upgrade">待換證</button>
+    <button data-tab="verify">驗證二維碼</button>
+    <div class="who"><span id="who"></span><button id="btn-logout">登出</button></div>
+  </nav>
+  <main>
+    <!-- 建立證件 -->
+    <section id="t-create">
+      <h2>建立證件</h2>
+      <div class="panel">
+        <form id="f-create" autocomplete="off">
+          <div class="grid">
+            <div class="field"><label for="c-zh">中文姓名</label><input id="c-zh" required></div>
+            <div class="field"><label for="c-en">英文姓名</label><input id="c-en" required></div>
+            <div class="field"><label for="c-birth">出生年月日</label><input id="c-birth" type="date" required>
+              <div class="agehint" id="c-age"></div></div>
+            <div class="field"><label for="c-gender">性別</label>
+              <select id="c-gender"><option>男</option><option>女</option><option>其他</option></select></div>
+            <div class="field"><label for="c-phone">電話</label><input id="c-phone" type="tel" required></div>
+            <div class="field"><label for="c-addr">居住地</label><input id="c-addr" required></div>
+            <div class="field"><label for="c-stype">簽名者</label>
+              <select id="c-stype"><option>父親</option><option>母親</option></select></div>
+            <div class="field" style="grid-column: 1 / -1"><label id="c-sname-l">親筆簽名</label>
+              <canvas id="c-pad" class="pad" width="360" height="140" aria-label="簽名框"></canvas>
+              <div class="actions" style="margin-top:8px"><button type="button" class="ghost small" id="c-pad-clear">重寫</button></div>
+              <div class="hint">請簽名者用手指、觸控筆或滑鼠在框內親筆簽名。個人號碼後四位由系統自動生成。</div></div>
+          </div>
+          <button type="submit">確認並生成綁定二維碼</button>
+          <div id="create-msg" class="msg err" role="alert"></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 市民資料 -->
+    <section id="t-list" class="hidden">
+      <h2>市民資料</h2>
+      <div class="bar">
+        <div class="field"><label for="l-q">搜尋（號碼／姓名／電話）</label><input id="l-q"></div>
+        <div class="field" style="max-width:160px"><label for="l-status">狀態</label>
+          <select id="l-status"><option value="">全部</option><option>待綁定</option><option>已綁定</option><option>報失</option><option>停用</option></select></div>
+        <button id="btn-list">搜尋</button>
+      </div>
+      <div class="scroll"><table><thead><tr><th>個人號碼</th><th>姓名</th><th>年齡</th><th>證件</th><th>狀態</th><th>有效至</th><th></th></tr></thead>
+        <tbody id="l-body"></tbody></table></div>
+    </section>
+
+    <!-- 申請處理 -->
+    <section id="t-req" class="hidden">
+      <h2>申請處理</h2>
+      <div class="panel" style="margin-bottom:16px">
+        <div class="bar" style="margin:0">
+          <div class="field"><label for="r-no">個人號碼</label><input id="r-no"></div>
+          <div class="field" style="max-width:140px"><label for="r-type">類型</label>
+            <select id="r-type"><option>續領</option><option>更換</option><option>報失</option></select></div>
+          <div class="field"><label for="r-note">備註</label><input id="r-note"></div>
+          <button id="btn-newreq">新增申請</button>
+        </div>
+      </div>
+      <div class="bar">
+        <div class="field" style="max-width:160px"><label for="r-filter">顯示</label>
+          <select id="r-filter"><option value="待處理">待處理</option><option value="">全部</option><option>已批准</option><option>已拒絕</option></select></div>
+        <button id="btn-reqlist" class="ghost">重新整理</button>
+      </div>
+      <div class="scroll"><table><thead><tr><th>申請編號</th><th>個人號碼</th><th>類型</th><th>狀態</th><th>備註</th><th>時間</th><th></th></tr></thead>
+        <tbody id="r-body"></tbody></table></div>
+    </section>
+
+    <!-- 待換證 -->
+    <section id="t-upgrade" class="hidden">
+      <h2>待換證（已年滿18歲的兒童證件）</h2>
+      <div class="scroll"><table><thead><tr><th>個人號碼</th><th>姓名</th><th>年齡</th><th>狀態</th><th></th></tr></thead>
+        <tbody id="u-body"></tbody></table></div>
+    </section>
+
+    <!-- 驗證 -->
+    <section id="t-verify" class="hidden">
+      <h2>驗證二維碼</h2>
+      <div class="panel">
+        <div class="field"><label for="v-text">二維碼內容（GOVID|號碼|時段|驗證碼）</label><input id="v-text" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div class="row" style="margin-top:0"><button id="btn-verify">驗證</button><button id="btn-cam" class="ghost">用鏡頭掃描</button></div>
+        <div id="vwrap" class="hidden"><video id="vvideo" playsinline muted></video></div>
+        <div id="vres" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 綁定二維碼 -->
+<dialog id="dlg-bind">
+  <h2 id="bind-title">綁定二維碼</h2>
+  <dl class="info" id="bind-info"></dl>
+  <div class="qrbox"><div id="bind-qr"></div></div>
+  <p class="sub" style="margin:0 0 8px">請市民在 24 小時內用「市民專用網頁」掃描；只可使用一次。</p>
+  <div class="token noprint" id="bind-token"></div>
+  <div class="row noprint"><button class="ghost" onclick="window.print()">列印</button><button onclick="$('dlg-bind').close()">完成</button></div>
+</dialog>
+
+<!-- 市民詳情 -->
+<dialog id="dlg-citizen">
+  <h2>證件詳情</h2>
+  <dl class="info" id="cz-info"></dl>
+  <hr>
+  <div class="field"><label for="cz-status">更改狀態</label>
+    <div class="row" style="margin:0"><select id="cz-status"><option>待綁定</option><option>已綁定</option><option>報失</option><option>停用</option></select><button id="btn-setstatus">套用</button></div></div>
+  <div class="row"><button class="ghost" id="btn-rebind">重發綁定二維碼（換手機）</button></div>
+  <hr>
+  <div class="field"><label for="cz-rtype">建立申請</label>
+    <div class="row" style="margin:0"><select id="cz-rtype"><option>續領</option><option>更換</option><option>報失</option></select><input id="cz-rnote" placeholder="備註"><button id="btn-czreq">建立</button></div></div>
+  <div class="row"><button class="ghost" onclick="$('dlg-citizen').close()">關閉</button></div>
+</dialog>
+
+<!-- 更換證件 -->
+<dialog id="dlg-replace">
+  <h2>批准更換證件</h2>
+  <p class="sub" id="rp-hint"></p>
+  <div class="field hidden" id="rp-sign-wrap"><label>親筆簽名（兒童證件轉永久性電子證件須本人簽名）</label>
+    <canvas id="rp-pad" class="pad" width="360" height="140" aria-label="簽名框"></canvas>
+    <div class="actions" style="margin-top:8px"><button type="button" class="ghost small" id="rp-pad-clear">重寫</button></div></div>
+  <div class="field"><label for="rp-addr">新居住地（不變請留空）</label><input id="rp-addr"></div>
+  <div class="row"><button class="ghost" onclick="$('dlg-replace').close()">取消</button><button id="btn-rp-ok">批准並發出新證件</button></div>
+</dialog>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
+<script>
+// ★ 把 Apps Script 部署後的「網頁應用程式網址」貼在這裡
+const API_URL = "https://script.google.com/macros/s/AKfycbypd32LgD6N_FBph_7KgB6mxpTJiEQY1ZU5M25vptwqrON7s0Ft9bEUhjDytwLMmzmR7g/exec";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SKEY = "govid_admin_session";
+const sess = {
+  get() { try { return JSON.parse(sessionStorage.getItem(SKEY) || "null"); } catch (e) { return null; } },
+  set(v) { try { sessionStorage.setItem(SKEY, JSON.stringify(v)); } catch (e) {} },
+  clear() { try { sessionStorage.removeItem(SKEY); } catch (e) {} }
+};
+
+async function api(action, body) {
+  const s = sess.get() || {};
+  const r = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(Object.assign({ action, key: s.key, handler: s.name }, body))
+  });
+  const j = await r.json();
+  if (!j.ok) {
+    if (/密鑰/.test(j.error || "")) { logout(); $("login-msg").textContent = j.error; }
+    throw new Error(j.error || "發生錯誤");
+  }
+  return j.data;
+}
+
+let toastT;
+function toast(t, err) {
+  const el = $("toast"); el.textContent = t; el.className = err ? "err" : ""; clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.add("hidden"), err ? 6000 : 3000);
+}
+async function run(fn) { try { return await fn(); } catch (e) { toast(e.message, true); } }
+
+function badge(st) {
+  const c = st === "已綁定" || st === "已批准" ? "b-ok" : st === "報失" || st === "停用" || st === "已拒絕" ? "b-bad" : "b-wait";
+  return '<span class="badge ' + c + '">' + esc(st) + "</span>";
+}
+const infoRows = (pairs) => pairs.map(p => "<dt>" + esc(p[0]) + "</dt><dd>" + esc(p[1]) + "</dd>").join("");
+function citizenInfo(c) {
+  return infoRows([["個人號碼", c.personal_no], ["姓名", c.name_zh + "（" + c.name_en + "）"], ["出生／年齡", c.birth_date + "／" + c.age + " 歲"],
+    ["證件", c.card_type + "　有效至 " + c.valid_until], ["性別／電話", c.gender + "／" + c.phone], ["居住地", c.address],
+    ["簽名者", c.signer_type], ["狀態", c.status + (c.needs_upgrade ? "（已年滿18歲，須換證）" : "")]]);
+}
+
+/* ---------- 登入 ---------- */
+function showApp() {
+  const s = sess.get() || {}, ver = s.role === "verifier";
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("who").textContent = (s.name || "") + (ver ? "（驗證人員）" : "");
+  document.querySelectorAll("nav [data-tab]").forEach(b => b.classList.toggle("hidden", ver && b.dataset.tab !== "verify"));
+  switchTab(ver ? "verify" : "create");
+}
+function logout() { sess.clear(); stopCam(); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+$("btn-login").onclick = () => {
+  const name = $("in-name").value.trim(), key = $("in-key").value.trim(), role = $("in-role").value;
+  if (!name || !key) { $("login-msg").textContent = "請輸入姓名和密鑰"; return; }
+  sess.set({ name, key, role }); $("in-key").value = ""; $("login-msg").textContent = ""; showApp();
+};
+$("in-key").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-login").click(); });
+$("btn-logout").onclick = logout;
+
+/* ---------- 分頁 ---------- */
+function switchTab(t) {
+  document.querySelectorAll("nav [data-tab]").forEach(b => b.setAttribute("aria-current", b.dataset.tab === t));
+  ["create", "list", "req", "upgrade", "verify"].forEach(n => $("t-" + n).classList.toggle("hidden", n !== t));
+  if (t !== "verify") stopCam();
+  if (t === "list") loadList();
+  if (t === "req") loadReq();
+  if (t === "upgrade") loadUpgrade();
+}
+document.querySelectorAll("nav [data-tab]").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+/* ---------- 綁定二維碼視窗 ---------- */
+function showBind(rec, title) {
+  $("bind-title").textContent = title || "綁定二維碼";
+  $("bind-info").innerHTML = infoRows([["個人號碼", rec.personal_no], ["姓名", rec.name_zh + "（" + rec.name_en + "）"], ["證件", rec.card_type || ""]]);
+  const box = $("bind-qr"); box.innerHTML = "";
+  new QRCode(box, { text: rec.bind_qr, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+  $("bind-token").textContent = rec.bind_token;
+  $("dlg-bind").showModal();
+}
+
+/* ---------- 手寫簽名板 ---------- */
+function makePad(cv) {
+  const ctx = cv.getContext("2d");
+  let drawing = false, last = null, len = 0;
+  function reset() { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); ctx.strokeStyle = "#12233b"; ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round"; len = 0; }
+  function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+  cv.addEventListener("pointerdown", e => { drawing = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(last.x + .1, last.y + .1); ctx.stroke(); e.preventDefault(); });
+  cv.addEventListener("pointermove", e => {
+    if (!drawing) return;
+    const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    len += Math.hypot(p.x - last.x, p.y - last.y); last = p;
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(ev => cv.addEventListener(ev, () => { drawing = false; }));
+  reset();
+  return {
+    clear: reset,
+    isEmpty: () => len < 40,
+    data: () => { let u = cv.toDataURL("image/png"); if (u.length > 42000) u = cv.toDataURL("image/jpeg", 0.6); return u; }
+  };
+}
+const padC = makePad($("c-pad")), padR = makePad($("rp-pad"));
+$("c-pad-clear").onclick = () => padC.clear();
+$("rp-pad-clear").onclick = () => padR.clear();
+
+/* ---------- 建立證件 ---------- */
+function ageOf(b) {
+  const t = new Date(), d = new Date(b);
+  let a = t.getFullYear() - d.getFullYear();
+  if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) a--;
+  return a;
+}
+function refreshAge() {
+  const b = $("c-birth").value;
+  if (!b) { $("c-age").textContent = ""; return; }
+  const a = ageOf(b), adult = a >= 18;
+  $("c-age").textContent = a < 0 ? "出生日期不能是未來" : a + " 歲 → " + (adult ? "永久性電子證件（須本人簽名）" : "兒童證件（須父親或母親簽名）");
+  const sel = $("c-stype");
+  sel.innerHTML = adult ? "<option>本人</option>" : "<option>父親</option><option>母親</option>";
+  $("c-sname-l").textContent = adult ? "本人親筆簽名" : "父／母親筆簽名";
+}
+$("c-birth").addEventListener("input", refreshAge);
+$("f-create").onsubmit = e => {
+  e.preventDefault();
+  $("create-msg").textContent = "";
+  run(async () => {
+    if (padC.isEmpty()) throw new Error("請在簽名框內親筆簽名");
+    const d = { name_zh: $("c-zh").value, name_en: $("c-en").value, birth_date: $("c-birth").value, address: $("c-addr").value,
+      phone: $("c-phone").value, gender: $("c-gender").value, signer_type: $("c-stype").value, signature: padC.data() };
+    const res = await api("create_citizen", d);
+    $("f-create").reset(); padC.clear(); refreshAge();
+    toast("已建立：" + res.personal_no);
+    showBind(res, "已建立證件");
+  });
+};
+
+/* ---------- 市民資料 ---------- */
+let cache = {};
+async function loadList() {
+  await run(async () => {
+    const rows = await api("list_citizens", { query: $("l-q").value, status: $("l-status").value });
+    cache = {}; rows.forEach(c => cache[c.personal_no] = c);
+    $("l-body").innerHTML = rows.length ? rows.map(c =>
+      "<tr><td class='num'>" + esc(c.personal_no) + "</td><td>" + esc(c.name_zh) + "<br><small>" + esc(c.name_en) + "</small></td><td>" + c.age +
+      "</td><td>" + esc(c.card_type) + (c.needs_upgrade ? " ⚠" : "") + "</td><td>" + badge(c.status) + "</td><td>" + esc(c.valid_until) +
+      "</td><td><button class='small ghost' data-open='" + esc(c.personal_no) + "'>詳情</button></td></tr>").join("")
+      : "<tr><td colspan='7' class='empty'>沒有資料</td></tr>";
+  });
+}
+$("btn-list").onclick = loadList;
+$("l-q").addEventListener("keydown", e => { if (e.key === "Enter") loadList(); });
+let current = null;
+$("l-body").onclick = e => {
+  const b = e.target.closest("[data-open]"); if (!b) return;
+  current = cache[b.dataset.open];
+  $("cz-info").innerHTML = citizenInfo(current);
+  $("cz-status").value = current.status;
+  $("cz-rnote").value = "";
+  $("dlg-citizen").showModal();
+  run(async () => {
+    const full = await api("get_citizen", { personal_no: current.personal_no });
+    if (full.signature && full.signature.indexOf("data:image/") === 0)
+      $("cz-info").insertAdjacentHTML("beforeend", "<dt>簽名</dt><dd><img class='sig' alt='簽名' src='" + full.signature + "'></dd>");
+  });
+};
+$("btn-setstatus").onclick = () => run(async () => {
+  if (!confirm("確定把 " + current.personal_no + " 的狀態改為「" + $("cz-status").value + "」？")) return;
+  await api("set_status", { personal_no: current.personal_no, status: $("cz-status").value });
+  $("dlg-citizen").close(); toast("狀態已更新"); loadList();
+});
+$("btn-rebind").onclick = () => run(async () => {
+  const res = await api("new_bind_token", { personal_no: current.personal_no });
+  $("dlg-citizen").close();
+  showBind(Object.assign({}, current, res), "新的綁定二維碼");
+});
+$("btn-czreq").onclick = () => run(async () => {
+  const r = await api("create_request", { personal_no: current.personal_no, type: $("cz-rtype").value, note: $("cz-rnote").value });
+  $("dlg-citizen").close(); toast("已建立申請 " + r.request_id);
+});
+
+/* ---------- 申請處理 ---------- */
+$("btn-newreq").onclick = () => run(async () => {
+  const no = $("r-no").value.trim();
+  if (!no) throw new Error("請輸入個人號碼");
+  const r = await api("create_request", { personal_no: no, type: $("r-type").value, note: $("r-note").value });
+  $("r-no").value = ""; $("r-note").value = ""; toast("已建立申請 " + r.request_id); loadReq();
+});
+async function loadReq() {
+  await run(async () => {
+    const rows = await api("list_requests", { status: $("r-filter").value });
+    rows.reverse();
+    $("r-body").innerHTML = rows.length ? rows.map(r =>
+      "<tr><td>" + esc(r.request_id) + "</td><td class='num'>" + esc(r.personal_no) + "</td><td>" + esc(r.type) + "</td><td>" + badge(r.status) +
+      "</td><td>" + esc(r.note) + "</td><td>" + esc(r.created_at.replace("T", " ")) + "</td><td>" +
+      (r.status === "待處理" ? "<div class='actions'><button class='small' data-ap='" + esc(r.request_id) + "' data-no='" + esc(r.personal_no) + "' data-type='" + esc(r.type) +
+        "'>批准</button><button class='small ghost' data-rj='" + esc(r.request_id) + "'>拒絕</button></div>" : "") + "</td></tr>").join("")
+      : "<tr><td colspan='7' class='empty'>沒有申請</td></tr>";
+  });
+}
+$("r-filter").onchange = loadReq; $("btn-reqlist").onclick = loadReq;
+let pending = null;
+$("r-body").onclick = e => {
+  const ap = e.target.closest("[data-ap]"), rj = e.target.closest("[data-rj]");
+  if (rj) {
+    if (!confirm("確定拒絕此申請？")) return;
+    run(async () => { await api("handle_request", { request_id: rj.dataset.rj, decision: "reject" }); toast("已拒絕"); loadReq(); });
+  } else if (ap) {
+    const id = ap.dataset.ap, type = ap.dataset.type, no = ap.dataset.no;
+    if (type !== "更換") {
+      if (!confirm("確定批准「" + type + "」？")) return;
+      run(async () => {
+        const res = await api("handle_request", { request_id: id, decision: "approve" });
+        toast(type === "續領" ? "已續領，有效至 " + res.valid_until : "已登記報失，二維碼已失效"); loadReq();
+      });
+    } else {
+      run(async () => {
+        const c = await api("get_citizen", { personal_no: no });
+        const needSig = c.needs_upgrade || !c.signature;
+        pending = { id, c, needSig };
+        $("rp-hint").textContent = c.name_zh + "（" + no + "）：舊證件將停用，並發出新的個人號碼和綁定二維碼。";
+        $("rp-sign-wrap").classList.toggle("hidden", !needSig);
+        padR.clear(); $("rp-addr").value = "";
+        $("dlg-replace").showModal();
+      });
+    }
+  }
+};
+$("btn-rp-ok").onclick = () => run(async () => {
+  const extra = { request_id: pending.id, decision: "approve" };
+  if (pending.needSig && padR.isEmpty()) throw new Error("請簽名者在簽名框內親筆簽名");
+  if (!padR.isEmpty()) extra.signature = padR.data();
+  if ($("rp-addr").value.trim()) extra.address = $("rp-addr").value.trim();
+  const res = await api("handle_request", extra);
+  $("dlg-replace").close(); loadReq(); toast("已發出新證件");
+  showBind(res, "新證件已發出（舊號碼 " + res.old_personal_no + " 已停用）");
+});
+
+/* ---------- 待換證 ---------- */
+async function loadUpgrade() {
+  await run(async () => {
+    const rows = (await api("list_citizens", {})).filter(c => c.needs_upgrade && c.status !== "停用");
+    $("u-body").innerHTML = rows.length ? rows.map(c =>
+      "<tr><td class='num'>" + esc(c.personal_no) + "</td><td>" + esc(c.name_zh) + "</td><td>" + c.age + "</td><td>" + badge(c.status) +
+      "</td><td><button class='small' data-up='" + esc(c.personal_no) + "'>建立更換申請</button></td></tr>").join("")
+      : "<tr><td colspan='5' class='empty'>沒有須換證的兒童證件</td></tr>";
+  });
+}
+$("u-body").onclick = e => {
+  const b = e.target.closest("[data-up]"); if (!b) return;
+  run(async () => {
+    const r = await api("create_request", { personal_no: b.dataset.up, type: "更換", note: "年滿18歲，換領永久性電子證件" });
+    toast("已建立申請 " + r.request_id + "，請到「申請處理」批准");
+  });
+};
+
+/* ---------- 驗證 ---------- */
+function renderVerify(r) {
+  $("vres").innerHTML = r.valid
+    ? '<div class="result ok"><div class="verdict">✔ 有效</div><dl class="info" style="margin:12px 0 0">' +
+      infoRows([["姓名", r.name_zh + "（" + r.name_en + "）"], ["年齡", r.age + " 歲"], ["證件", r.card_type], ["號碼", r.personal_no]]) + "</dl></div>"
+    : '<div class="result bad"><div class="verdict">✘ 無效</div><div>' + esc(r.reason || "驗證失敗") + "</div></div>";
+}
+const doVerify = payload => run(async () => renderVerify(await api("verify", { payload })));
+$("btn-verify").onclick = () => { const t = $("v-text").value.trim(); if (t) doVerify(t); };
+$("v-text").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-verify").click(); });
+
+let stream = null, scanning = false, lastText = "", lastAt = 0;
+async function startCam() {
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
+  catch (e) { toast("無法開啟鏡頭（網頁須為 https 並允許權限）", true); return; }
+  $("vwrap").classList.remove("hidden"); $("btn-cam").textContent = "停止掃描";
+  const v = $("vvideo"); v.srcObject = stream; await v.play(); scanning = true;
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  const tick = () => {
+    if (!scanning) return;
+    if (v.readyState === v.HAVE_ENOUGH_DATA) {
+      cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
+      const img = cx.getImageData(0, 0, cv.width, cv.height), res = jsQR(img.data, img.width, img.height);
+      if (res && res.data && !(res.data === lastText && Date.now() - lastAt < 4000)) {
+        lastText = res.data; lastAt = Date.now();
+        if (res.data.indexOf("GOVID|") === 0) { $("v-text").value = res.data; doVerify(res.data); }
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function stopCam() {
+  scanning = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $("vwrap").classList.add("hidden"); $("btn-cam").textContent = "用鏡頭掃描";
+}
+$("btn-cam").onclick = () => stream ? stopCam() : startCam();
+
+/* ---------- 啟動 ---------- */
+refreshAge();
+if (API_URL.indexOf("貼上") >= 0) { $("login").classList.remove("hidden"); $("login-msg").textContent = "尚未設定 API_URL，請先編輯本檔。"; }
+else if (sess.get()) showApp();
+else $("login").classList.remove("hidden");
+</script>
+</body>
+</html>
