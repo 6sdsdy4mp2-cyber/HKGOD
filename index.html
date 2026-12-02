@@ -196,8 +196,10 @@
       <h2>驗證二維碼</h2>
       <div class="panel">
         <div class="field"><label for="v-text">二維碼內容（GOVID|號碼|時段|驗證碼）</label><input id="v-text" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-        <div class="row" style="margin-top:0"><button id="btn-verify">驗證</button><button id="btn-cam" class="ghost">用鏡頭掃描</button></div>
+        <div class="row" style="margin-top:0"><button id="btn-verify">驗證</button><button id="btn-cam" class="ghost">用鏡頭掃描</button><button id="btn-vfile" class="ghost">從相片掃描</button></div>
+        <input id="v-file" type="file" accept="image/*" class="hidden">
         <div id="vwrap" class="hidden"><video id="vvideo" playsinline muted></video></div>
+        <div id="vmsg" class="hint" role="status"></div>
         <div id="vres" aria-live="polite"></div>
       </div>
     </section>
@@ -248,6 +250,87 @@
 const API_URL = "https://script.google.com/macros/s/AKfycbypd32LgD6N_FBph_7KgB6mxpTJiEQY1ZU5M25vptwqrON7s0Ft9bEUhjDytwLMmzmR7g/exec";
 
 const $ = id => document.getElementById(id);
+
+/* ---------- 二維碼：產生（整數像素＋安靜區，掃描更穩）與掃描引擎 ---------- */
+function drawQR(box, text) {
+  box.innerHTML = "";
+  try {
+    const tmp = document.createElement("div");
+    const q = new QRCode(tmp, { text: text, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M });
+    const m = q._oQRCode, n = m.getModuleCount();
+    const scale = Math.max(4, Math.floor(260 / (n + 8)));       // 每格整數像素，避免模糊／不均勻
+    const size = (n + 8) * scale;                                 // 四周各留 4 格空白
+    const cv = document.createElement("canvas"); cv.width = cv.height = size;
+    const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, size, size); c.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m.isDark(r, k)) c.fillRect((k + 4) * scale, (r + 4) * scale, scale, scale);
+    cv.style.cssText = "width:" + size + "px;max-width:100%;height:auto;image-rendering:pixelated";
+    cv.setAttribute("aria-label", "二維碼");
+    box.appendChild(cv);
+  } catch (e) {                                                   // 後備：用元件預設畫法
+    box.innerHTML = ""; new QRCode(box, { text: text, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+  }
+}
+const QRScan = (() => {
+  let detector = null;
+  if ("BarcodeDetector" in window) { try { detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) { detector = null; } }
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  const available = () => !!detector || typeof jsQR !== "undefined";
+  function jsqrOn(src, sx, sy, sw, sh, maxSide) {
+    const sc = Math.min(1, maxSide / Math.max(sw, sh));
+    cv.width = Math.max(1, Math.round(sw * sc)); cv.height = Math.max(1, Math.round(sh * sc));
+    cx.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const d = cx.getImageData(0, 0, cv.width, cv.height);
+    const r = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" });
+    return r && r.data ? r.data : null;
+  }
+  async function readFrame(v, n) {
+    if (detector) {
+      try { const r = await detector.detect(v); if (r.length && r[0].rawValue) return r[0].rawValue; }
+      catch (e) { detector = null; }
+    }
+    if (typeof jsQR === "undefined") return null;
+    const W = v.videoWidth, H = v.videoHeight;
+    if (n % 2 === 0) return jsqrOn(v, 0, 0, W, H, 960);           // 整個畫面
+    const s = Math.round(Math.min(W, H) * 0.6);                    // 中央 60%（二維碼較小或較遠時）
+    return jsqrOn(v, Math.round((W - s) / 2), Math.round((H - s) / 2), s, s, 720);
+  }
+  async function start(video, onText) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const h = { running: true, stop() { this.running = false; stream.getTracks().forEach(t => t.stop()); video.srcObject = null; } };
+    try {
+      video.srcObject = stream; await video.play();
+      try {                                                        // 盡量啟用連續對焦
+        const t = stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {};
+        if (caps.focusMode && caps.focusMode.indexOf("continuous") >= 0) await t.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+      } catch (e) {}
+    } catch (e) { h.stop(); throw e; }
+    let n = 0, last = 0;
+    (async function loop() {
+      while (h.running) {
+        const now = performance.now();
+        // 注意：直播串流在部分手機（尤其 iOS）readyState 不會到 4，所以用 >= 2
+        if (video.readyState >= 2 && video.videoWidth && now - last > 120) {
+          last = now;
+          try { const t = await readFrame(video, n++); if (t && h.running) await onText(t); } catch (e) { console.error(e); }
+        }
+        await new Promise(r => requestAnimationFrame(r));
+      }
+    })();
+    return h;
+  }
+  async function readImage(file) {                                 // 從相片／截圖讀取
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("無法讀取相片")); i.src = url; });
+      if (detector) { try { const r = await detector.detect(img); if (r.length && r[0].rawValue) return r[0].rawValue; } catch (e) {} }
+      if (typeof jsQR === "undefined") return null;
+      for (const side of [1000, 1600, 600]) { const t = jsqrOn(img, 0, 0, img.naturalWidth, img.naturalHeight, side); if (t) return t; }
+      return null;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  return { available, start, readImage };
+})();
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SKEY = "govid_admin_session";
 const sess = {
@@ -321,8 +404,7 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.onclick = () => switc
 function showBind(rec, title) {
   $("bind-title").textContent = title || "綁定二維碼";
   $("bind-info").innerHTML = infoRows([["個人號碼", rec.personal_no], ["姓名", rec.name_zh + "（" + rec.name_en + "）"], ["證件", rec.card_type || ""]]);
-  const box = $("bind-qr"); box.innerHTML = "";
-  new QRCode(box, { text: rec.bind_qr, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+  drawQR($("bind-qr"), rec.bind_qr);
   $("bind-token").textContent = rec.bind_token;
   $("dlg-bind").showModal();
 }
@@ -512,33 +594,38 @@ const doVerify = payload => run(async () => renderVerify(await api("verify", { p
 $("btn-verify").onclick = () => { const t = $("v-text").value.trim(); if (t) doVerify(t); };
 $("v-text").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-verify").click(); });
 
-let stream = null, scanning = false, lastText = "", lastAt = 0;
+let camH = null, camBusy = false, lastText = "", lastAt = 0;
+async function onScanText(text) {
+  if (text === lastText && Date.now() - lastAt < 4000) return;
+  lastText = text; lastAt = Date.now();
+  if (text.indexOf("GOVID|") === 0) { $("vmsg").textContent = "已讀取，驗證中…"; $("v-text").value = text; await doVerify(text); $("vmsg").textContent = "掃描中…（可繼續掃下一個）"; }
+  else $("vmsg").textContent = "掃到的不是「政府一戶通」二維碼（綁定碼不能在這裡驗證）";
+}
 async function startCam() {
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
-  catch (e) { toast("無法開啟鏡頭（網頁須為 https 並允許權限）", true); return; }
-  $("vwrap").classList.remove("hidden"); $("btn-cam").textContent = "停止掃描";
-  const v = $("vvideo"); v.srcObject = stream; await v.play(); scanning = true;
-  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
-  const tick = () => {
-    if (!scanning) return;
-    if (v.readyState === v.HAVE_ENOUGH_DATA) {
-      cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
-      const img = cx.getImageData(0, 0, cv.width, cv.height), res = jsQR(img.data, img.width, img.height);
-      if (res && res.data && !(res.data === lastText && Date.now() - lastAt < 4000)) {
-        lastText = res.data; lastAt = Date.now();
-        if (res.data.indexOf("GOVID|") === 0) { $("v-text").value = res.data; doVerify(res.data); }
-      }
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+  if (camBusy) return; camBusy = true;
+  try {
+    if (!QRScan.available()) { toast("掃描元件載入失敗（網絡可能擋住 cdnjs.cloudflare.com），請改用相片或貼上內容", true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("此瀏覽器不能開鏡頭（網頁須為 https）", true); return; }
+    $("vwrap").classList.remove("hidden"); $("btn-cam").textContent = "停止掃描"; $("vmsg").textContent = "正在開啟鏡頭…";
+    camH = await QRScan.start($("vvideo"), onScanText);
+    $("vmsg").textContent = "掃描中…對準二維碼，保持穩定";
+  } catch (e) { stopCam(); toast("無法開啟鏡頭（" + (e.name || e.message) + "）。網頁須為 https 並允許鏡頭權限", true); }
+  finally { camBusy = false; }
 }
 function stopCam() {
-  scanning = false;
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  $("vwrap").classList.add("hidden"); $("btn-cam").textContent = "用鏡頭掃描";
+  if (camH) { camH.stop(); camH = null; }
+  $("vwrap").classList.add("hidden"); $("btn-cam").textContent = "用鏡頭掃描"; $("vmsg").textContent = "";
 }
-$("btn-cam").onclick = () => stream ? stopCam() : startCam();
+$("btn-cam").onclick = () => camH ? stopCam() : startCam();
+$("btn-vfile").onclick = () => $("v-file").click();
+$("v-file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const text = await QRScan.readImage(f);
+    if (!text) { toast("相片中找不到二維碼，請確保完整清晰", true); return; }
+    await onScanText(text);
+  } catch (err) { toast(err.message, true); }
+};
 
 /* ---------- 啟動 ---------- */
 refreshAge();
