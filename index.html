@@ -77,7 +77,7 @@
   .row { display: flex; gap: 10px; margin-top: 14px; }
   .row > * { flex: 1; }
   hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-  #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 14px; z-index: 99; max-width: 90vw; }
+  #toast { position: fixed; top: auto; right: auto; margin: 0; border: 0; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 14px; z-index: 99; max-width: 90vw; }
   #toast.err { background: var(--alert); }
 
   /* 驗證結果 */
@@ -101,11 +101,8 @@
 <div id="login" class="hidden">
   <div class="panel">
     <h1>政府一戶通</h1>
-    <p class="sub">管理與驗證 合一登入</p>
-    <div class="field"><label for="in-name">姓名（用於稽核記錄）</label><input id="in-name" type="text" autocomplete="off"></div>
-    <div class="field"><label for="in-role">身份</label>
-      <select id="in-role"><option value="admin">管理員（ADMIN_KEY，全部功能）</option><option value="verifier">驗證人員（VERIFIER_KEY，只可驗證）</option></select></div>
-    <div class="field"><label for="in-key">密鑰</label><input id="in-key" type="password" autocomplete="off"></div>
+    <p class="sub">請輸入你的密鑰登入（管理員與驗證人員通用）</p>
+    <div class="field"><label for="in-key">密鑰</label><input id="in-key" type="password" autocomplete="current-password" autofocus></div>
     <button id="btn-login" style="width:100%">登入</button>
     <div id="login-msg" class="msg err" role="alert"></div>
   </div>
@@ -241,7 +238,7 @@
   <div class="row"><button class="ghost" onclick="$('dlg-replace').close()">取消</button><button id="btn-rp-ok">批准並發出新證件</button></div>
 </dialog>
 
-<div id="toast" class="hidden" role="status"></div>
+<div id="toast" popover="manual" class="hidden" role="status"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
@@ -265,7 +262,7 @@ async function ensureLibs() {
         await new Promise(r => { const s = document.createElement("script"); s.src = u; s.onload = s.onerror = () => r(); document.head.appendChild(s); });
         if (LIBS[k].ok()) return;
       }
-    })();
+    })().finally(() => { delete libTried[k]; });   // 失敗後下次可重試
     await libTried[k];
   }
 }
@@ -351,7 +348,7 @@ const QRScan = (() => {
   return { available, start, readImage };
 })();
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const SKEY = "govid_admin_session";
+const SKEY = "govid_admin_session";                    // 只存登入憑證（6 小時失效、可由伺服器作廢），不存密鑰
 const sess = {
   get() { try { return JSON.parse(sessionStorage.getItem(SKEY) || "null"); } catch (e) { return null; } },
   set(v) { try { sessionStorage.setItem(SKEY, JSON.stringify(v)); } catch (e) {} },
@@ -363,11 +360,11 @@ async function api(action, body) {
   const r = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(Object.assign({ action, key: s.key, handler: s.name }, body))
+    body: JSON.stringify(Object.assign({ action, token: s.token }, body))
   });
   const j = await r.json();
   if (!j.ok) {
-    if (/密鑰/.test(j.error || "")) { logout(); $("login-msg").textContent = j.error; }
+    if (/重新登入/.test(j.error || "")) { logout(); $("login-msg").textContent = j.error; }
     throw new Error(j.error || "發生錯誤");
   }
   return j.data;
@@ -376,7 +373,8 @@ async function api(action, body) {
 let toastT;
 function toast(t, err) {
   const el = $("toast"); el.textContent = t; el.className = err ? "err" : ""; clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.add("hidden"), err ? 6000 : 3000);
+  try { if (el.showPopover && !el.matches(":popover-open")) el.showPopover(); } catch (e) {}   // 放進 top layer，彈窗內也看得到
+  toastT = setTimeout(() => { try { if (el.hidePopover) el.hidePopover(); } catch (e) {} el.classList.add("hidden"); }, err ? 6000 : 3000);
 }
 async function run(fn) { try { return await fn(); } catch (e) { toast(e.message, true); } }
 
@@ -399,11 +397,17 @@ function showApp() {
   document.querySelectorAll("nav [data-tab]").forEach(b => b.classList.toggle("hidden", ver && b.dataset.tab !== "verify"));
   switchTab(ver ? "verify" : "create");
 }
-function logout() { sess.clear(); stopCam(); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
-$("btn-login").onclick = () => {
-  const name = $("in-name").value.trim(), key = $("in-key").value.trim(), role = $("in-role").value;
-  if (!name || !key) { $("login-msg").textContent = "請輸入姓名和密鑰"; return; }
-  sess.set({ name, key, role }); $("in-key").value = ""; $("login-msg").textContent = ""; showApp();
+function logout() { if (sess.get()) api("logout", {}).catch(() => {}); sess.clear(); stopCam(); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+$("btn-login").onclick = async () => {
+  const key = $("in-key").value.trim();
+  if (!key) { $("login-msg").textContent = "請輸入密鑰"; return; }
+  $("btn-login").disabled = true; $("login-msg").textContent = "";
+  try {
+    const r = await api("login", { key });
+    sess.set({ token: r.token, name: r.name, role: r.role });
+    $("in-key").value = ""; showApp();
+  } catch (e) { $("login-msg").textContent = e.message; }
+  finally { $("btn-login").disabled = false; }
 };
 $("in-key").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-login").click(); });
 $("btn-logout").onclick = logout;
@@ -424,7 +428,7 @@ async function showBind(rec, title) {
   await ensureLibs();
   $("bind-title").textContent = title || "綁定二維碼";
   $("bind-info").innerHTML = infoRows([["個人號碼", rec.personal_no], ["姓名", rec.name_zh + "（" + rec.name_en + "）"], ["證件", rec.card_type || ""]]);
-  drawQR($("bind-qr"), rec.bind_qr);
+  try { drawQR($("bind-qr"), rec.bind_qr); } catch (e) { $("bind-qr").textContent = "（二維碼元件載入失敗，請把下方綁定碼交給市民手動輸入）"; }
   $("bind-token").textContent = rec.bind_token;
   $("dlg-bind").showModal();
 }
@@ -454,15 +458,15 @@ $("c-pad-clear").onclick = () => padC.clear();
 $("rp-pad-clear").onclick = () => padR.clear();
 
 /* ---------- 建立證件 ---------- */
-function ageOf(b) {
-  const t = new Date(), d = new Date(b);
-  let a = t.getFullYear() - d.getFullYear();
-  if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) a--;
+function ageOf(b) {                                     // 以香港時區計算，與後端一致
+  const t = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date()).split("-").map(Number), d = String(b).split("-").map(Number);
+  let a = t[0] - d[0];
+  if (t[1] < d[1] || (t[1] === d[1] && t[2] < d[2])) a--;
   return a;
 }
 function refreshAge() {
   const b = $("c-birth").value;
-  if (!b) { $("c-age").textContent = ""; return; }
+  if (!b) { $("c-age").textContent = ""; $("c-stype").innerHTML = "<option>父親</option><option>母親</option>"; $("c-sname-l").textContent = "父／母親筆簽名"; return; }
   const a = ageOf(b), adult = a >= 18;
   $("c-age").textContent = a < 0 ? "出生日期不能是未來" : a + " 歲 → " + (adult ? "永久性電子證件（須本人簽名）" : "兒童證件（須父親或母親簽名）");
   const sel = $("c-stype");
@@ -470,8 +474,10 @@ function refreshAge() {
   $("c-sname-l").textContent = adult ? "本人親筆簽名" : "父／母親筆簽名";
 }
 $("c-birth").addEventListener("input", refreshAge);
+let creating = false;
 $("f-create").onsubmit = e => {
-  e.preventDefault();
+  e.preventDefault(); if (creating) return; creating = true;
+  const btn = e.submitter; if (btn) btn.disabled = true;
   $("create-msg").textContent = "";
   run(async () => {
     if (padC.isEmpty()) throw new Error("請在簽名框內親筆簽名");
@@ -480,8 +486,8 @@ $("f-create").onsubmit = e => {
     const res = await api("create_citizen", d);
     $("f-create").reset(); padC.clear(); refreshAge();
     toast("已建立：" + res.personal_no);
-    showBind(res, "已建立證件");
-  });
+    await showBind(res, "已建立證件");
+  }).finally(() => { creating = false; if (btn) btn.disabled = false; });
 };
 
 /* ---------- 市民資料 ---------- */
@@ -508,9 +514,9 @@ $("l-body").onclick = e => {
   $("cz-rnote").value = "";
   $("dlg-citizen").showModal();
   run(async () => {
-    const full = await api("get_citizen", { personal_no: current.personal_no });
-    if (full.signature && full.signature.indexOf("data:image/") === 0)
-      $("cz-info").insertAdjacentHTML("beforeend", "<dt>簽名</dt><dd><img class='sig' alt='簽名' src='" + full.signature + "'></dd>");
+    const cur = current, full = await api("get_citizen", { personal_no: cur.personal_no });
+    if (cur === current && full.signature && full.signature.indexOf("data:image/") === 0)
+      $("cz-info").insertAdjacentHTML("beforeend", "<dt>簽名</dt><dd><img class='sig' alt='簽名' src='" + esc(full.signature) + "'></dd>");
   });
 };
 $("btn-setstatus").onclick = () => run(async () => {
@@ -521,7 +527,7 @@ $("btn-setstatus").onclick = () => run(async () => {
 $("btn-rebind").onclick = () => run(async () => {
   const res = await api("new_bind_token", { personal_no: current.personal_no });
   $("dlg-citizen").close();
-  showBind(Object.assign({}, current, res), "新的綁定二維碼");
+  await showBind(Object.assign({}, current, res), "新的綁定二維碼");
 });
 $("btn-czreq").onclick = () => run(async () => {
   const r = await api("create_request", { personal_no: current.personal_no, type: $("cz-rtype").value, note: $("cz-rnote").value });
@@ -582,7 +588,7 @@ $("btn-rp-ok").onclick = () => run(async () => {
   if ($("rp-addr").value.trim()) extra.address = $("rp-addr").value.trim();
   const res = await api("handle_request", extra);
   $("dlg-replace").close(); loadReq(); toast("已發出新證件");
-  showBind(res, "新證件已發出（舊號碼 " + res.old_personal_no + " 已停用）");
+  await showBind(res, "新證件已發出（舊號碼 " + res.old_personal_no + " 已停用）");
 });
 
 /* ---------- 待換證 ---------- */
@@ -616,7 +622,7 @@ $("v-text").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-ver
 
 let camH = null, camBusy = false, lastText = "", lastAt = 0;
 async function onScanText(text) {
-  if (text === lastText && Date.now() - lastAt < 4000) return;
+  if (text === lastText && Date.now() - lastAt < 100000) return;
   lastText = text; lastAt = Date.now();
   if (text.indexOf("GOVID|") === 0) { $("vmsg").textContent = "已讀取，驗證中…"; $("v-text").value = text; await doVerify(text); $("vmsg").textContent = "掃描中…（可繼續掃下一個）"; }
   else $("vmsg").textContent = "掃到的不是「政府一戶通」二維碼（綁定碼不能在這裡驗證）";
@@ -628,7 +634,9 @@ async function startCam() {
     if (!QRScan.available()) { $("vmsg").textContent = ""; toast("掃描元件載入失敗（網絡擋住了 cdnjs／jsdelivr／unpkg），請把 jsQR.js 放在同一資料夾，或貼上內容", true); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("此瀏覽器不能開鏡頭（網頁須為 https）", true); return; }
     $("vwrap").classList.remove("hidden"); $("btn-cam").textContent = "停止掃描"; $("vmsg").textContent = "正在開啟鏡頭…";
-    camH = await QRScan.start($("vvideo"), onScanText);
+    const h = await QRScan.start($("vvideo"), onScanText);
+    if ($("vwrap").classList.contains("hidden")) { h.stop(); return; }   // 開鏡頭期間已離開此分頁
+    camH = h;
     $("vmsg").textContent = "掃描中…對準二維碼，保持穩定";
   } catch (e) { stopCam(); toast("無法開啟鏡頭（" + (e.name || e.message) + "）。網頁須為 https 並允許鏡頭權限", true); }
   finally { camBusy = false; }
