@@ -251,6 +251,25 @@ const API_URL = "https://script.google.com/macros/s/AKfycbypd32LgD6N_FBph_7KgB6m
 
 const $ = id => document.getElementById(id);
 
+/* ---------- 元件載入（cdnjs 被擋時自動改用其他來源／同資料夾檔案） ---------- */
+const LIBS = {
+  jsQR: { ok: () => typeof jsQR !== "undefined", urls: ["jsQR.js", "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js", "https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"] },
+  QRCode: { ok: () => typeof QRCode !== "undefined", urls: ["qrcode.min.js", "https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js", "https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js"] }
+};
+const libTried = {};
+async function ensureLibs() {
+  for (const k in LIBS) {
+    if (LIBS[k].ok()) continue;
+    if (!libTried[k]) libTried[k] = (async () => {
+      for (const u of LIBS[k].urls) {
+        await new Promise(r => { const s = document.createElement("script"); s.src = u; s.onload = s.onerror = () => r(); document.head.appendChild(s); });
+        if (LIBS[k].ok()) return;
+      }
+    })();
+    await libTried[k];
+  }
+}
+
 /* ---------- 二維碼：產生（整數像素＋安靜區，掃描更穩）與掃描引擎 ---------- */
 function drawQR(box, text) {
   box.innerHTML = "";
@@ -401,7 +420,8 @@ function switchTab(t) {
 document.querySelectorAll("nav [data-tab]").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
 /* ---------- 綁定二維碼視窗 ---------- */
-function showBind(rec, title) {
+async function showBind(rec, title) {
+  await ensureLibs();
   $("bind-title").textContent = title || "綁定二維碼";
   $("bind-info").innerHTML = infoRows([["個人號碼", rec.personal_no], ["姓名", rec.name_zh + "（" + rec.name_en + "）"], ["證件", rec.card_type || ""]]);
   drawQR($("bind-qr"), rec.bind_qr);
@@ -604,7 +624,8 @@ async function onScanText(text) {
 async function startCam() {
   if (camBusy) return; camBusy = true;
   try {
-    if (!QRScan.available()) { toast("掃描元件載入失敗（網絡可能擋住 cdnjs.cloudflare.com），請改用相片或貼上內容", true); return; }
+    $("vmsg").textContent = "正在載入掃描元件…"; await ensureLibs();
+    if (!QRScan.available()) { $("vmsg").textContent = ""; toast("掃描元件載入失敗（網絡擋住了 cdnjs／jsdelivr／unpkg），請把 jsQR.js 放在同一資料夾，或貼上內容", true); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("此瀏覽器不能開鏡頭（網頁須為 https）", true); return; }
     $("vwrap").classList.remove("hidden"); $("btn-cam").textContent = "停止掃描"; $("vmsg").textContent = "正在開啟鏡頭…";
     camH = await QRScan.start($("vvideo"), onScanText);
@@ -621,6 +642,7 @@ $("btn-vfile").onclick = () => $("v-file").click();
 $("v-file").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
+    await ensureLibs();
     const text = await QRScan.readImage(f);
     if (!text) { toast("相片中找不到二維碼，請確保完整清晰", true); return; }
     await onScanText(text);
