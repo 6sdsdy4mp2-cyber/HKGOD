@@ -93,6 +93,8 @@
   img.sig { max-width: 220px; max-height: 90px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   @media print { body > *:not(#dlg-bind) { display: none !important; } #dlg-bind { box-shadow: none; } #dlg-bind .noprint { display: none; } }
+#t-dept2 { display: none; } body.dept2 #t-dept2 { display: block; } body.dept2 main > section:not(#t-dept2), body.dept2 nav [data-tab] { display: none !important; }
+#btn-rebind, .field:has(#cz-rtype) { display: none; }
 </style>
 </head>
 <body>
@@ -101,7 +103,7 @@
 <div id="login" class="hidden">
   <div class="panel">
     <h1>政府一戶通</h1>
-    <p class="sub">請輸入你的密鑰登入（管理員與驗證人員通用）</p>
+    <p class="sub">請輸入你的密鑰登入（審核員與驗證人員通用）</p>
     <div class="field"><label for="in-key">密鑰</label><input id="in-key" type="password" autocomplete="current-password" autofocus></div>
     <button id="btn-login" style="width:100%">登入</button>
     <div id="login-msg" class="msg err" role="alert"></div>
@@ -111,15 +113,14 @@
 <!-- 主畫面 -->
 <div id="app" class="hidden">
   <nav>
-    <h1>政府一戶通</h1>
+<h1>政府一戶通</h1><select id="dept" aria-label="部門" style="width:auto;margin:0 8px"><option value="1">部門一：出入境身份事務處</option><option value="2">部門二：交警（尚未開放）</option></select><a href="https://6sdsdy4mp2-cyber.github.io/HKU/" target="_blank" rel="noopener" style="color:inherit;font-size:13px;margin-right:8px">政府一戶通市民 ↗</a>
     <button data-tab="create" aria-current="true">建立證件</button>
     <button data-tab="list">市民資料</button>
-    <button data-tab="req">申請處理</button>
-    <button data-tab="upgrade">待換證</button>
     <button data-tab="verify">驗證二維碼</button>
     <div class="who"><span id="who"></span><button id="btn-logout">登出</button></div>
   </nav>
   <main>
+<section id="t-dept2"><h2>交警</h2><div class="panel"><p>交警部門尚未開放。</p></div></section>
     <!-- 建立證件 -->
     <section id="t-create">
       <h2>建立證件</h2>
@@ -132,7 +133,9 @@
               <div class="agehint" id="c-age"></div></div>
             <div class="field"><label for="c-gender">性別</label>
               <select id="c-gender"><option>男</option><option>女</option><option>其他</option></select></div>
-            <div class="field"><label for="c-phone">電話</label><input id="c-phone" type="tel" required></div>
+            <div class="field"><label for="c-phone">電話（選填）</label><input id="c-phone" type="tel"></div>
+<div class="field"><label for="c-bp">出生地（選填）</label><input id="c-bp"></div>
+<div class="field"><label for="c-email">電郵（選填）</label><input id="c-email" type="email"></div>
             <div class="field"><label for="c-addr">居住地</label><input id="c-addr" required></div>
             <div class="field"><label for="c-stype">簽名者</label>
               <select id="c-stype"><option>父親</option><option>母親</option></select></div>
@@ -141,7 +144,7 @@
               <div class="actions" style="margin-top:8px"><button type="button" class="ghost small" id="c-pad-clear">重寫</button></div>
               <div class="hint">請簽名者用手指、觸控筆或滑鼠在框內親筆簽名。個人號碼後四位由系統自動生成。</div></div>
           </div>
-          <button type="submit">確認並生成綁定二維碼</button>
+          <button type="submit">確認並建立證件</button>
           <div id="create-msg" class="msg err" role="alert"></div>
         </form>
       </div>
@@ -153,7 +156,7 @@
       <div class="bar">
         <div class="field"><label for="l-q">搜尋（號碼／姓名／電話）</label><input id="l-q"></div>
         <div class="field" style="max-width:160px"><label for="l-status">狀態</label>
-          <select id="l-status"><option value="">全部</option><option>待綁定</option><option>已綁定</option><option>報失</option><option>停用</option></select></div>
+          <select id="l-status"><option value="">全部</option><option>待綁定</option><option>已綁定</option><option>停用</option></select></div>
         <button id="btn-list">搜尋</button>
       </div>
       <div class="scroll"><table><thead><tr><th>個人號碼</th><th>姓名</th><th>年齡</th><th>證件</th><th>狀態</th><th>有效至</th><th></th></tr></thead>
@@ -219,7 +222,7 @@
   <dl class="info" id="cz-info"></dl>
   <hr>
   <div class="field"><label for="cz-status">更改狀態</label>
-    <div class="row" style="margin:0"><select id="cz-status"><option>待綁定</option><option>已綁定</option><option>報失</option><option>停用</option></select><button id="btn-setstatus">套用</button></div></div>
+    <div class="row" style="margin:0"><select id="cz-status"><option>待綁定</option><option>已綁定</option><option>停用</option></select><button id="btn-setstatus">套用</button></div></div>
   <div class="row"><button class="ghost" id="btn-rebind">重發綁定二維碼（換手機）</button></div>
   <hr>
   <div class="field"><label for="cz-rtype">建立申請</label>
@@ -385,7 +388,7 @@ function badge(st) {
 const infoRows = (pairs) => pairs.map(p => "<dt>" + esc(p[0]) + "</dt><dd>" + esc(p[1]) + "</dd>").join("");
 function citizenInfo(c) {
   return infoRows([["個人號碼", c.personal_no], ["姓名", c.name_zh + "（" + c.name_en + "）"], ["出生／年齡", c.birth_date + "／" + c.age + " 歲"],
-    ["證件", c.card_type + "　有效至 " + c.valid_until], ["性別／電話", c.gender + "／" + c.phone], ["居住地", c.address],
+    ["證件", c.card_type + "　有效至 " + c.valid_until], ["性別／電話", c.gender + "／" + (c.phone || "—")], ["居住地", c.address], ["出生地", c.birth_place || "—"], ["電郵", c.email || "—"],
     ["簽名者", c.signer_type], ["狀態", c.status + (c.needs_upgrade ? "（已年滿18歲，須換證）" : "")]]);
 }
 
@@ -426,10 +429,9 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.onclick = () => switc
 /* ---------- 綁定二維碼視窗 ---------- */
 async function showBind(rec, title) {
   await ensureLibs();
-  $("bind-title").textContent = title || "綁定二維碼";
+  $("bind-title").textContent = title || "證件資料";
   $("bind-info").innerHTML = infoRows([["個人號碼", rec.personal_no], ["姓名", rec.name_zh + "（" + rec.name_en + "）"], ["證件", rec.card_type || ""]]);
-  try { drawQR($("bind-qr"), rec.bind_qr); } catch (e) { $("bind-qr").textContent = "（二維碼元件載入失敗，請把下方綁定碼交給市民手動輸入）"; }
-  $("bind-token").textContent = rec.bind_token;
+  $("bind-qr").innerHTML = '<p style="max-width:280px;line-height:1.6;font-size:15px">請市民打開「政府一戶通」，用<b>個人號碼和出生日期</b>首次登入，再憑畫面上的二維碼到出入境身份事務處，由職員掃描啟用。</p>'; $("bind-token").textContent = "";
   $("dlg-bind").showModal();
 }
 
@@ -482,7 +484,7 @@ $("f-create").onsubmit = e => {
   run(async () => {
     if (padC.isEmpty()) throw new Error("請在簽名框內親筆簽名");
     const d = { name_zh: $("c-zh").value, name_en: $("c-en").value, birth_date: $("c-birth").value, address: $("c-addr").value,
-      phone: $("c-phone").value, gender: $("c-gender").value, signer_type: $("c-stype").value, signature: padC.data() };
+      phone: $("c-phone").value, birth_place: $("c-bp").value, email: $("c-email").value, gender: $("c-gender").value, signer_type: $("c-stype").value, signature: padC.data() };
     const res = await api("create_citizen", d);
     $("f-create").reset(); padC.clear(); refreshAge();
     toast("已建立：" + res.personal_no);
@@ -609,22 +611,37 @@ $("u-body").onclick = e => {
   });
 };
 
+/* ---------- 啟用證件（職員掃描市民的啟用二維碼） ---------- */
+const doAct = payload => run(async () => renderAct(await api("act_check", { payload }), payload));
+function renderAct(r, payload) {
+  $("vres").innerHTML = r.ok
+    ? '<div class="result ok"><div class="verdict">啟用申請</div><dl class="info" style="margin:12px 0 0">' +
+      infoRows([["個人號碼", r.personal_no], ["姓名", r.name_zh + "（" + r.name_en + "）"], ["出生日期", r.birth_date], ["性別", r.gender], ["證件", r.card_type]]) +
+      '</dl><p>請核對市民的身份證明文件和本人樣貌，確認無誤才按下面的按鈕。</p><button id="btn-actok">確認身份並啟用</button></div>'
+    : '<div class="result bad"><div class="verdict">✘ 無法啟用</div><div>' + esc(r.reason || "失敗") + "</div></div>";
+  if (r.ok) $("btn-actok").onclick = () => run(async () => {
+    const x = await api("act_confirm", { payload });
+    $("vres").innerHTML = '<div class="result ok"><div class="verdict">✔ 已啟用</div><div>' + esc(x.personal_no) + "：市民可在手機上設定密碼。</div></div>"; toast("已啟用 " + x.personal_no);
+  });
+}
+
 /* ---------- 驗證 ---------- */
 function renderVerify(r) {
   $("vres").innerHTML = r.valid
     ? '<div class="result ok"><div class="verdict">✔ 有效</div><dl class="info" style="margin:12px 0 0">' +
-      infoRows([["姓名", r.name_zh + "（" + r.name_en + "）"], ["年齡", r.age + " 歲"], ["證件", r.card_type], ["號碼", r.personal_no]]) + "</dl></div>"
+      infoRows([["姓名", r.name_zh + "（" + r.name_en + "）"], ["年齡", r.age + " 歲"], ["證件", r.card_type], ["號碼", r.personal_no], ["防偽碼（須與市民畫面一致）", r.wm || "—"]]) + "</dl></div>"
     : '<div class="result bad"><div class="verdict">✘ 無效</div><div>' + esc(r.reason || "驗證失敗") + "</div></div>";
 }
 const doVerify = payload => run(async () => renderVerify(await api("verify", { payload })));
-$("btn-verify").onclick = () => { const t = $("v-text").value.trim(); if (t) doVerify(t); };
+$("btn-verify").onclick = () => { const t = $("v-text").value.trim(); if (t) (t.indexOf("GOVID-ACT|") === 0 ? doAct(t) : doVerify(t)); };
 $("v-text").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-verify").click(); });
 
 let camH = null, camBusy = false, lastText = "", lastAt = 0;
 async function onScanText(text) {
   if (text === lastText && Date.now() - lastAt < 100000) return;
   lastText = text; lastAt = Date.now();
-  if (text.indexOf("GOVID|") === 0) { $("vmsg").textContent = "已讀取，驗證中…"; $("v-text").value = text; await doVerify(text); $("vmsg").textContent = "掃描中…（可繼續掃下一個）"; }
+  if (text.indexOf("GOVID-ACT|") === 0) { $("vmsg").textContent = "已讀取，核對中…"; $("v-text").value = text; await doAct(text); $("vmsg").textContent = "掃描中…（可繼續掃下一個）"; }
+else if (text.indexOf("GOVID|") === 0) { $("vmsg").textContent = "已讀取，驗證中…"; $("v-text").value = text; await doVerify(text); $("vmsg").textContent = "掃描中…（可繼續掃下一個）"; }
   else $("vmsg").textContent = "掃到的不是「政府一戶通」二維碼（綁定碼不能在這裡驗證）";
 }
 async function startCam() {
@@ -662,6 +679,7 @@ refreshAge();
 if (API_URL.indexOf("貼上") >= 0) { $("login").classList.remove("hidden"); $("login-msg").textContent = "尚未設定 API_URL，請先編輯本檔。"; }
 else if (sess.get()) showApp();
 else $("login").classList.remove("hidden");
+$("dept").onchange = e => document.body.classList.toggle("dept2", e.target.value === "2");
 </script>
 </body>
 </html>
